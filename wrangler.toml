@@ -5,4 +5,4 @@ pages_build_output_dir = "dist"
 [[d1_databases]]
 binding = "DB"
 database_name = "wos-showdown-db"
-database_id = "YOUR_D1_DATABASE_ID"
+database_id = "8bbc6f37-875c-479b-857e-dab787e3040c"
