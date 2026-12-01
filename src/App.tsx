@@ -4,7 +4,6 @@ import {
   BoardData,
   LaneId,
   LaneSimResult,
-  PowerUnit,
   RoomDetail,
   RoomSummary,
   Side,
@@ -32,7 +31,6 @@ import { SimDetailModal } from './components/SimDetailModal';
 
 const STORAGE_PASSCODE_KEY = 'wos_showdown_passcode';
 const STORAGE_ROOM_KEY = 'wos_showdown_last_room';
-const STORAGE_UNIT_KEY = 'wos_showdown_default_unit';
 
 function createEmptyBoard(): BoardData {
   return {
@@ -57,10 +55,6 @@ export default function App() {
 
   // UI状態
   const [activeMobileLane, setActiveMobileLane] = useState<LaneId>('left');
-  const [defaultUnit, setDefaultUnit] = useState<PowerUnit>(() => {
-    const saved = localStorage.getItem(STORAGE_UNIT_KEY);
-    return saved === 'B' ? 'B' : 'M';
-  });
   const [roomModal, setRoomModal] = useState<{ open: boolean; tab: 'create' | 'manage' }>({
     open: false,
     tab: 'create',
@@ -85,11 +79,6 @@ export default function App() {
       setToast((prev) => (prev === msg ? null : prev));
     }, 3200);
   }, []);
-
-  const handleUnitChange = (unit: PowerUnit) => {
-    setDefaultUnit(unit);
-    localStorage.setItem(STORAGE_UNIT_KEY, unit);
-  };
 
   const handleLogout = useCallback(() => {
     localStorage.removeItem(STORAGE_PASSCODE_KEY);
@@ -120,7 +109,6 @@ export default function App() {
       try {
         const list = await fetchRooms(code);
         if (list.length === 0) {
-          // 初回起動時はデフォルトルームを自動作成
           const created = await createRoom(code, {
             title: `第1回 同盟争覇戦`,
             opponent_name: '相手同盟',
@@ -468,8 +456,6 @@ export default function App() {
               lanes={board.enemy}
               activeMobileLane={activeMobileLane}
               enemyMultiplier={board.enemyMultiplier}
-              defaultUnit={defaultUnit}
-              onUnitChange={handleUnitChange}
               onChangeLanes={(next) =>
                 updateBoard((prev) => ({ ...prev, enemy: next }))
               }
@@ -492,8 +478,6 @@ export default function App() {
               lanes={board.ally}
               activeMobileLane={activeMobileLane}
               enemyMultiplier={board.enemyMultiplier}
-              defaultUnit={defaultUnit}
-              onUnitChange={handleUnitChange}
               onChangeLanes={(next) =>
                 updateBoard((prev) => ({ ...prev, ally: next }))
               }
@@ -527,7 +511,6 @@ export default function App() {
             ? currentRoom.data[bulkModal.side][bulkModal.laneId].length
             : 0
         }
-        initialDefaultUnit={defaultUnit}
         onClose={() => setBulkModal((p) => ({ ...p, open: false }))}
         onImport={handleBulkImport}
       />
