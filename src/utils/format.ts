@@ -42,7 +42,7 @@ export function normalizeHalfWidth(input: string): string {
     .replace(/[０-９Ａ-Ｚａ-ｚ．・，]/g, (ch) =>
       String.fromCharCode(ch.charCodeAt(0) - 0xfee0)
     )
-    .replace(/　/g, ' ')
+    .replace(/ /g, ' ')
     .replace(/,/g, '');
 }
 
@@ -67,15 +67,14 @@ export function parseBulkUnitsText(
   defaultUnit: PowerUnit
 ): ParsedImportLine[] {
   const lines = text
-    .split(/?
-/)
+    .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l.length > 0);
 
   return lines.map((raw) => {
     const normalized = normalizeHalfWidth(raw).trim();
     // 末尾の数値(+任意単位M/B)を抽出。カンマ区切り・タブ区切り・スペース区切り対応
-    const match = normalized.match(/^(.*?)(?:[\s	,]+)?(\d+(?:\.\d+)?)\s*([mMbB])?$/);
+    const match = normalized.match(/^(.*?)(?:[\s\t,]+)?(\d+(?:\.\d+)?)\s*([mMbB])?$/);
 
     if (!match) {
       return {
