@@ -17,7 +17,6 @@ import {
   LANE_IDS,
   LaneId,
   MAX_UNITS_PER_LANE,
-  PowerUnit,
   Side,
   SideLanes,
   Unit,
@@ -32,8 +31,6 @@ interface SideBoardProps {
   lanes: SideLanes;
   activeMobileLane: LaneId;
   enemyMultiplier: number;
-  defaultUnit: PowerUnit;
-  onUnitChange: (unit: PowerUnit) => void;
   onChangeLanes: (nextLanes: SideLanes) => void;
   onOpenBulkImport: (side: Side, laneId: LaneId) => void;
 }
@@ -54,8 +51,6 @@ export const SideBoard: React.FC<SideBoardProps> = ({
   lanes,
   activeMobileLane,
   enemyMultiplier,
-  defaultUnit,
-  onUnitChange,
   onChangeLanes,
   onOpenBulkImport,
 }) => {
@@ -111,7 +106,6 @@ export const SideBoard: React.FC<SideBoardProps> = ({
 
     if (!activeLane || !overLane || activeLane === overLane) return;
 
-    // 移動先レーンが上限20なら移動不可
     if (localLanes[overLane].length >= MAX_UNITS_PER_LANE) return;
 
     setLocalLanes((prev) => {
@@ -175,12 +169,11 @@ export const SideBoard: React.FC<SideBoardProps> = ({
     setLocalLanes(snapshotRef.current);
   };
 
-  // CRUD handlers
-  const handleAddUnit = (laneId: LaneId, name: string, powerM: number, unit: PowerUnit) => {
+  const handleAddUnit = (laneId: LaneId, name: string, power: number) => {
     if (lanes[laneId].length >= MAX_UNITS_PER_LANE) return;
     const next: SideLanes = {
       ...lanes,
-      [laneId]: [...lanes[laneId], createUnit(name, powerM, unit)],
+      [laneId]: [...lanes[laneId], createUnit(name, power)],
     };
     onChangeLanes(next);
   };
@@ -189,13 +182,12 @@ export const SideBoard: React.FC<SideBoardProps> = ({
     laneId: LaneId,
     unitId: string,
     name: string,
-    powerM: number,
-    preferredUnit: PowerUnit
+    power: number
   ) => {
     const next: SideLanes = {
       ...lanes,
       [laneId]: lanes[laneId].map((u) =>
-        u.id === unitId ? { ...u, name, powerM, preferredUnit } : u
+        u.id === unitId ? { ...u, name, powerM: Math.round(power) } : u
       ),
     };
     onChangeLanes(next);
@@ -271,7 +263,7 @@ export const SideBoard: React.FC<SideBoardProps> = ({
         </div>
       </div>
 
-      {/* DndContext (陣営ごとに独立させ相手⇔味方の誤ドロップを構造的に防止) */}
+      {/* DndContext */}
       <DndContext
         sensors={sensors}
         collisionDetection={closestCorners}
@@ -282,7 +274,6 @@ export const SideBoard: React.FC<SideBoardProps> = ({
       >
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
           {LANE_IDS.map((laneId) => {
-            // スマホ(案A)はactiveMobileLaneのみ表示、PC(lg以上)は3レーン並列表示
             const visibilityClass =
               laneId === activeMobileLane ? 'block' : 'hidden lg:block';
 
@@ -294,8 +285,6 @@ export const SideBoard: React.FC<SideBoardProps> = ({
                   units={localLanes[laneId]}
                   laneCounts={laneCounts}
                   enemyMultiplier={enemyMultiplier}
-                  defaultUnit={defaultUnit}
-                  onUnitChange={onUnitChange}
                   onAddUnit={handleAddUnit}
                   onUpdateUnit={handleUpdateUnit}
                   onDeleteUnit={handleDeleteUnit}
