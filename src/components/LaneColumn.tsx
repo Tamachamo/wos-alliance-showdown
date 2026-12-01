@@ -6,7 +6,6 @@ import {
   LANE_LABELS,
   LaneId,
   MAX_UNITS_PER_LANE,
-  PowerUnit,
   Side,
   Unit,
 } from '../types';
@@ -20,15 +19,12 @@ interface LaneColumnProps {
   units: Unit[];
   laneCounts: Record<LaneId, number>;
   enemyMultiplier: number;
-  defaultUnit: PowerUnit;
-  onUnitChange: (unit: PowerUnit) => void;
-  onAddUnit: (laneId: LaneId, name: string, powerM: number, unit: PowerUnit) => void;
+  onAddUnit: (laneId: LaneId, name: string, power: number) => void;
   onUpdateUnit: (
     laneId: LaneId,
     unitId: string,
     name: string,
-    powerM: number,
-    preferredUnit: PowerUnit
+    power: number
   ) => void;
   onDeleteUnit: (laneId: LaneId, unitId: string) => void;
   onMoveUnitToLane: (fromLane: LaneId, unitId: string, toLane: LaneId) => void;
@@ -43,8 +39,6 @@ export const LaneColumn: React.FC<LaneColumnProps> = ({
   units,
   laneCounts,
   enemyMultiplier,
-  defaultUnit,
-  onUnitChange,
   onAddUnit,
   onUpdateUnit,
   onDeleteUnit,
@@ -190,8 +184,8 @@ export const LaneColumn: React.FC<LaneColumnProps> = ({
                 laneId={laneId}
                 laneCounts={laneCounts}
                 maxUnitsPerLane={MAX_UNITS_PER_LANE}
-                onUpdate={(unitId, name, powerM, preferredUnit) =>
-                  onUpdateUnit(laneId, unitId, name, powerM, preferredUnit)
+                onUpdate={(unitId, name, power) =>
+                  onUpdateUnit(laneId, unitId, name, power)
                 }
                 onDelete={(unitId) => onDeleteUnit(laneId, unitId)}
                 onMoveToLane={(unitId, target) =>
@@ -213,9 +207,7 @@ export const LaneColumn: React.FC<LaneColumnProps> = ({
           <AddUnitForm
             side={side}
             disabled={isFull}
-            defaultUnit={defaultUnit}
-            onUnitChange={onUnitChange}
-            onAdd={(name, powerM, unit) => onAddUnit(laneId, name, powerM, unit)}
+            onAdd={(name, power) => onAddUnit(laneId, name, power)}
           />
         )}
       </div>
