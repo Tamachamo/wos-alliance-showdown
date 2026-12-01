@@ -1,37 +1,20 @@
-import { PowerUnit, Unit } from '../types';
+import { Unit } from '../types';
 
 /**
- * M単位の総力を見やすい文字列に整形する
- * 1000M以上は B (ビリオン) 表示、1000M未満は M (ミリオン) 表示
+ * 実数（総力）を見やすい単位表記に整形する
+ * - 1,000,000 未満: ○.○K
+ * - 1,000,000 以上: ○.○M（自動切替）
+ * - 1,000,000,000 以上: ○.○B（自動切替）
  */
-export function formatPower(powerM: number): string {
-  if (!Number.isFinite(powerM) || powerM <= 0) return '0M';
-  if (powerM >= 1000) {
-    const valB = powerM / 1000;
-    const fixed = valB >= 100 ? valB.toFixed(1) : valB.toFixed(2);
-    return `${trimTrailingZeros(fixed)}B`;
+export function formatPower(power: number): string {
+  if (!Number.isFinite(power) || power <= 0) return '0.0K';
+  if (power >= 999_950_000) {
+    return `${(power / 1_000_000_000).toFixed(1)}B`;
   }
-  const fixed = powerM >= 100 ? powerM.toFixed(1) : powerM.toFixed(2);
-  return `${trimTrailingZeros(fixed)}M`;
-}
-
-/**
- * 入力時の単位に合わせて数値を取得
- */
-export function powerMToUnitValue(powerM: number, unit: PowerUnit): string {
-  const val = unit === 'B' ? powerM / 1000 : powerM;
-  return trimTrailingZeros(val.toFixed(3));
-}
-
-export function unitValueToPowerM(value: number, unit: PowerUnit): number {
-  if (!Number.isFinite(value) || value <= 0) return 0;
-  const raw = unit === 'B' ? value * 1000 : value;
-  return Math.round(raw * 1000) / 1000;
-}
-
-function trimTrailingZeros(numStr: string): string {
-  if (!numStr.includes('.')) return numStr;
-  return numStr.replace(/\.?0+$/, '');
+  if (power >= 999_950) {
+    return `${(power / 1_000_000).toFixed(1)}M`;
+  }
+  return `${(power / 1_000).toFixed(1)}K`;
 }
 
 /**
@@ -42,15 +25,20 @@ export function normalizeHalfWidth(input: string): string {
     .replace(/[０-９Ａ-Ｚａ-ｚ．・，]/g, (ch) =>
       String.fromCharCode(ch.charCodeAt(0) - 0xfee0)
     )
-    .replace(/ /g, ' ')
-    .replace(/,/g, '');
+    .replace(/　/g, ' ');
+}
+
+/**
+ * 入力欄用：全角数字やカンマを取り除き、半角数字（整数）のみにする
+ */
+export function sanitizeNumericInput(input: string): string {
+  return normalizeHalfWidth(input).replace(/[^0-9]/g, '');
 }
 
 export interface ParsedImportLine {
   raw: string;
   name: string;
-  powerM: number;
-  preferredUnit: PowerUnit;
+  power: number;
   valid: boolean;
   error?: string;
 }
@@ -58,14 +46,11 @@ export interface ParsedImportLine {
 /**
  * 改行区切りテキストから部隊一覧をパースする
  * 対応例:
- *  - "たろう 120M" / "たろう 1.5B" / "たろう 120"
- *  - "120M" / "1.5b" / "85.5"
- *  - タブ区切り / カンマ区切り / スペース区切り
+ *  - "125400" / "125,400"
+ *  - "たろう 125400" / "たろう, 125,400"
+ *  - "たろう 125.4K" / "じろう 1.5M"（単位付きテキストの貼り付けにも対応）
  */
-export function parseBulkUnitsText(
-  text: string,
-  defaultUnit: PowerUnit
-): ParsedImportLine[] {
+export function parseBulkUnitsText(text: string): ParsedImportLine[] {
   const lines = text
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -73,52 +58,64 @@ export function parseBulkUnitsText(
 
   return lines.map((raw) => {
     const normalized = normalizeHalfWidth(raw).trim();
-    // 末尾の数値(+任意単位M/B)を抽出。カンマ区切り・タブ区切り・スペース区切り対応
-    const match = normalized.match(/^(.*?)(?:[\s\t,]+)?(\d+(?:\.\d+)?)\s*([mMbB])?$/);
+
+    // 1) 区切り文字あり（または数値のみ行）を優先マッチ
+    // 2) 区切りなし（例: "たろう125400"）にフォールバック
+    const match =
+      normalized.match(
+        /^(?:(.*?)[\s\t,]+)?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*([kKmMbB])?$/
+      ) ||
+      normalized.match(
+        /^(.*?)((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*([kKmMbB])?$/
+      );
 
     if (!match) {
       return {
         raw,
         name: '',
-        powerM: 0,
-        preferredUnit: defaultUnit,
+        power: 0,
         valid: false,
         error: '数値を読み取れませんでした',
       };
     }
 
     const rawName = (match[1] ?? '').replace(/[\s,:\-：]+$/, '').trim();
-    const numVal = parseFloat(match[2]);
-    const unitToken = match[3]?.toUpperCase() as PowerUnit | undefined;
-    const unit: PowerUnit = unitToken === 'B' || unitToken === 'M' ? unitToken : defaultUnit;
+    const numStr = (match[2] ?? '').replace(/,/g, '');
+    const numVal = parseFloat(numStr);
+    const unitToken = match[3]?.toUpperCase();
 
-    if (!Number.isFinite(numVal) || numVal <= 0) {
+    let multiplier = 1;
+    if (unitToken === 'K') multiplier = 1_000;
+    else if (unitToken === 'M') multiplier = 1_000_000;
+    else if (unitToken === 'B') multiplier = 1_000_000_000;
+
+    const power = Math.round(numVal * multiplier);
+
+    if (!Number.isFinite(power) || power <= 0) {
       return {
         raw,
         name: rawName,
-        powerM: 0,
-        preferredUnit: unit,
+        power: 0,
         valid: false,
-        error: '総力は0より大きい数値にしてください',
+        error: '総力は1以上の数値にしてください',
       };
     }
 
     return {
       raw,
       name: rawName,
-      powerM: unitValueToPowerM(numVal, unit),
-      preferredUnit: unit,
+      power,
       valid: true,
     };
   });
 }
 
-export function createUnit(name: string, powerM: number, preferredUnit: PowerUnit): Unit {
+export function createUnit(name: string, power: number): Unit {
   return {
     id: crypto.randomUUID(),
     name: name.trim(),
-    powerM: Math.round(powerM * 1000) / 1000,
-    preferredUnit,
+    powerM: Math.round(power),
+    preferredUnit: 'M',
   };
 }
 
