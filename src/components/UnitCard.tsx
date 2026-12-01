@@ -6,16 +6,10 @@ import {
   LANE_IDS,
   LANE_SHORT_LABELS,
   LaneId,
-  PowerUnit,
   Side,
   Unit,
 } from '../types';
-import {
-  formatPower,
-  normalizeHalfWidth,
-  powerMToUnitValue,
-  unitValueToPowerM,
-} from '../utils/format';
+import { formatPower, sanitizeNumericInput } from '../utils/format';
 
 interface UnitCardProps {
   unit: Unit;
@@ -25,7 +19,7 @@ interface UnitCardProps {
   laneCounts: Record<LaneId, number>;
   maxUnitsPerLane: number;
   isDragOverlay?: boolean;
-  onUpdate: (unitId: string, name: string, powerM: number, preferredUnit: PowerUnit) => void;
+  onUpdate: (unitId: string, name: string, power: number) => void;
   onDelete: (unitId: string) => void;
   onMoveToLane: (unitId: string, targetLane: LaneId) => void;
 }
@@ -44,10 +38,7 @@ export const UnitCard: React.FC<UnitCardProps> = ({
 }) => {
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState(unit.name);
-  const [editUnit, setEditUnit] = useState<PowerUnit>(unit.preferredUnit);
-  const [editVal, setEditVal] = useState(() =>
-    powerMToUnitValue(unit.powerM, unit.preferredUnit)
-  );
+  const [editVal, setEditVal] = useState(() => String(Math.round(unit.powerM)));
 
   const {
     attributes,
@@ -69,28 +60,16 @@ export const UnitCard: React.FC<UnitCardProps> = ({
 
   const startEdit = () => {
     setEditName(unit.name);
-    setEditUnit(unit.preferredUnit);
-    setEditVal(powerMToUnitValue(unit.powerM, unit.preferredUnit));
+    setEditVal(String(Math.round(unit.powerM)));
     setEditing(true);
   };
 
-  const handleEditValChange = (raw: string) => {
-    const norm = normalizeHalfWidth(raw);
-    const suffix = norm.match(/^(\d*\.?\d*)\s*([mMbB])$/);
-    if (suffix) {
-      setEditUnit(suffix[2].toUpperCase() as PowerUnit);
-      setEditVal(suffix[1]);
-      return;
-    }
-    const cleaned = norm.replace(/[^0-9.]/g, '');
-    setEditVal(cleaned);
-  };
+  const editNum = editVal ? parseInt(editVal, 10) : 0;
 
   const saveEdit = (e: React.FormEvent) => {
     e.preventDefault();
-    const num = parseFloat(editVal);
-    if (!Number.isFinite(num) || num <= 0) return;
-    onUpdate(unit.id, editName.trim(), unitValueToPowerM(num, editUnit), editUnit);
+    if (!Number.isFinite(editNum) || editNum <= 0) return;
+    onUpdate(unit.id, editName.trim(), editNum);
     setEditing(false);
   };
 
@@ -115,27 +94,20 @@ export const UnitCard: React.FC<UnitCardProps> = ({
             placeholder="名前(任意)"
             className="w-2/5 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100 focus:outline-none"
           />
-          <input
-            type="text"
-            inputMode="decimal"
-            value={editVal}
-            onChange={(e) => handleEditValChange(e.target.value)}
-            className="flex-1 min-w-0 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs font-mono text-slate-100 focus:outline-none"
-            autoFocus
-          />
-          <div className="flex rounded border border-slate-700 bg-slate-950 p-0.5">
-            {(['M', 'B'] as const).map((u) => (
-              <button
-                key={u}
-                type="button"
-                onClick={() => setEditUnit(u)}
-                className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                  editUnit === u ? 'bg-amber-500 text-slate-950' : 'text-slate-400'
-                }`}
-              >
-                {u}
-              </button>
-            ))}
+          <div className="flex-1 flex items-center rounded border border-slate-700 bg-slate-950 overflow-hidden">
+            <input
+              type="text"
+              inputMode="numeric"
+              value={editVal}
+              onChange={(e) => setEditVal(sanitizeNumericInput(e.target.value))}
+              className="w-full min-w-0 bg-transparent px-2 py-1 text-xs font-mono text-slate-100 focus:outline-none"
+              autoFocus
+            />
+            {editNum > 0 && (
+              <span className="shrink-0 pr-1.5 text-[10px] font-mono font-bold text-amber-300">
+                {formatPower(editNum)}
+              </span>
+            )}
           </div>
         </div>
         <div className="flex justify-end gap-1">
@@ -148,7 +120,8 @@ export const UnitCard: React.FC<UnitCardProps> = ({
           </button>
           <button
             type="submit"
-            className="px-2 py-1 rounded bg-emerald-600 text-[11px] font-semibold text-white inline-flex items-center gap-0.5"
+            disabled={editNum <= 0}
+            className="px-2 py-1 rounded bg-emerald-600 text-[11px] font-semibold text-white inline-flex items-center gap-0.5 disabled:opacity-40"
           >
             <Check className="w-3 h-3" /> 決定
           </button>
@@ -194,7 +167,10 @@ export const UnitCard: React.FC<UnitCardProps> = ({
       </div>
 
       {/* 総力 */}
-      <span className={`text-xs font-mono font-bold shrink-0 ${powerColor}`}>
+      <span
+        className={`text-xs font-mono font-bold shrink-0 ${powerColor}`}
+        title={`実数: ${Math.round(unit.powerM).toLocaleString()}`}
+      >
         {formatPower(unit.powerM)}
       </span>
 
