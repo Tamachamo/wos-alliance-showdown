@@ -1,10 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ClipboardPaste, X } from 'lucide-react';
 import {
   LANE_LABELS,
   LaneId,
   MAX_UNITS_PER_LANE,
-  PowerUnit,
   Side,
   Unit,
 } from '../types';
@@ -15,7 +14,6 @@ interface BulkImportModalProps {
   side: Side;
   laneId: LaneId;
   existingCount: number;
-  initialDefaultUnit: PowerUnit;
   onClose: () => void;
   onImport: (units: Unit[], mode: 'append' | 'replace') => void;
 }
@@ -25,24 +23,13 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
   side,
   laneId,
   existingCount,
-  initialDefaultUnit,
   onClose,
   onImport,
 }) => {
   const [text, setText] = useState('');
-  const [defaultUnit, setDefaultUnit] = useState<PowerUnit>(initialDefaultUnit);
   const [mode, setMode] = useState<'append' | 'replace'>('append');
 
-  useEffect(() => {
-    if (isOpen) {
-      setDefaultUnit(initialDefaultUnit);
-    }
-  }, [isOpen, initialDefaultUnit]);
-
-  const parsed = useMemo(
-    () => parseBulkUnitsText(text, defaultUnit),
-    [text, defaultUnit]
-  );
+  const parsed = useMemo(() => parseBulkUnitsText(text), [text]);
 
   if (!isOpen) return null;
 
@@ -57,7 +44,7 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
     if (willImportCount === 0) return;
     const unitsToCreate = validLines
       .slice(0, availableSlots)
-      .map((item) => createUnit(item.name, item.powerM, item.preferredUnit));
+      .map((item) => createUnit(item.name, item.power));
     onImport(unitsToCreate, mode);
     setText('');
     onClose();
@@ -90,27 +77,11 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
         </div>
 
         <div className="p-4 overflow-y-auto space-y-3.5">
-          {/* 設定バー */}
+          {/* 反映方法バー */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 p-2.5">
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-slate-400">単位省略時の既定:</span>
-              <div className="inline-flex rounded-lg border border-slate-700 bg-slate-900 p-0.5">
-                {(['M', 'B'] as const).map((u) => (
-                  <button
-                    key={u}
-                    type="button"
-                    onClick={() => setDefaultUnit(u)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-bold transition ${
-                      defaultUnit === u
-                        ? 'bg-sky-600 text-white'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {u}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <span className="text-xs text-slate-400">
+              数字そのまま入力（自動で K / M 表記に換算）
+            </span>
 
             <div className="flex items-center gap-2">
               <span className="text-xs text-slate-400">反映方法:</span>
@@ -144,17 +115,13 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
           {/* テキストエリア */}
           <div>
             <label className="block text-xs text-slate-300 mb-1">
-              1行につき1部隊を入力または貼り付け（名前は省略可・M/B自動判定）
+              1行につき1部隊を入力または貼り付け（名前は省略可・カンマ付きや K / M 単位付きにも対応）
             </label>
             <textarea
               value={text}
               onChange={(e) => setText(e.target.value)}
               rows={7}
-              placeholder={`例:
-たろう 120M
-じろう 1.5B
-85.5M
-210`}
+              placeholder={`例:\nたろう 125400\nじろう 1,500,000\n85500\n120.5K`}
               className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-xs font-mono text-slate-100 placeholder:text-slate-600 focus:border-sky-500 focus:outline-none"
             />
           </div>
@@ -193,7 +160,10 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
                           {item.name || <span className="text-slate-500 italic">(名前なし)</span>}
                         </span>
                         <span className="font-mono font-bold text-sky-300 shrink-0 ml-2">
-                          {formatPower(item.powerM)}
+                          {formatPower(item.power)}
+                          <span className="text-[10px] text-slate-500 font-normal ml-1.5">
+                            ({item.power.toLocaleString()})
+                          </span>
                         </span>
                       </>
                     ) : (
