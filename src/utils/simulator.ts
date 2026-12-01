@@ -81,13 +81,12 @@ export function simulateLane(
     let eRetired = false;
 
     if (Math.abs(aBefore - eBefore) < 1e-6) {
-      // 同値は相打ちで両方退場
       winner = 'draw';
       allyIdx += 1;
       enemyIdx += 1;
     } else if (aBefore > eBefore) {
       winner = 'ally';
-      aAfter = Math.max(0.01, Math.sqrt(Math.max(0, aBefore * aBefore - eBefore * eBefore)));
+      aAfter = Math.max(1, Math.sqrt(Math.max(0, aBefore * aBefore - eBefore * eBefore)));
       aStreakAfter = ally.streak + 1;
       ally.currentPower = aAfter;
       ally.streak = aStreakAfter;
@@ -99,7 +98,7 @@ export function simulateLane(
       }
     } else {
       winner = 'enemy';
-      eAfter = Math.max(0.01, Math.sqrt(Math.max(0, eBefore * eBefore - aBefore * aBefore)));
+      eAfter = Math.max(1, Math.sqrt(Math.max(0, eBefore * eBefore - aBefore * aBefore)));
       eStreakAfter = enemy.streak + 1;
       enemy.currentPower = eAfter;
       enemy.streak = eStreakAfter;
@@ -144,7 +143,6 @@ export function simulateLane(
   } else if (allyUnits.length === 0 && enemyUnits.length === 0) {
     laneWinner = 'draw';
   } else {
-    // 両方のキューが空になった場合（最後の戦闘で勝者が2連勝退場した場合など）
     laneWinner = lastBattleWinner;
   }
 
@@ -212,10 +210,10 @@ export function simulateBoard(board: BoardData): OverallSimResult {
 }
 
 /**
- * 最適化用の評価スコア計算（大きいほど良い配置）
+ * 最適化用の評価スコア計算（総力スケール非依存の正規化モデル）
  * 1. 2勝以上確定を最優先、次に3勝
  * 2. 勝利レーン数 > 引き分け数
- * 3. 残存味方戦力の余裕と残存部隊数
+ * 3. 残存味方戦力比と残存部隊数
  */
 function scoreAllocation(
   allyLanes: SideLanes,
@@ -230,16 +228,17 @@ function scoreAllocation(
     sortMode,
   });
 
-  const winBonus = sim.allyWins >= 2 ? 5_000_000_000 : 0;
-  const laneWinsScore = sim.allyWins * 1_000_000_000 + sim.draws * 150_000_000;
+  const totalScale = Math.max(1, sim.allyGrandTotalM + sim.enemyEffectiveGrandTotalM);
+  const winBonus = sim.allyWins >= 2 ? 1_000_000 : 0;
+  const laneWinsScore = sim.allyWins * 100_000 + sim.draws * 15_000;
 
   let remainScore = 0;
   for (const id of LANE_IDS) {
     const r = sim.lanes[id];
     if (r.winner === 'ally') {
-      remainScore += r.allyRemainingPowerM * 100 + r.allyRemainingUnits * 2000;
+      remainScore += (r.allyRemainingPowerM / totalScale) * 10_000 + r.allyRemainingUnits * 50;
     } else if (r.winner === 'enemy') {
-      remainScore -= r.enemyRemainingPowerM * 25;
+      remainScore -= (r.enemyRemainingPowerM / totalScale) * 2_500;
     }
   }
 
@@ -256,8 +255,6 @@ function cloneLanes(lanes: SideLanes): SideLanes {
 
 /**
  * 味方部隊の自動最適配置アルゴリズム
- * 複数の戦術初期解（3レーン均等・各1レーン捨て2レーン集中・敵戦力比例）から
- * 局所探索（移動＆スワップ）を行い、最も勝率・残存戦力の高い3レーン配置を返す。
  */
 export function optimizeAllyDeployment(board: BoardData): SideLanes {
   const allUnits = [
@@ -292,10 +289,9 @@ export function optimizeAllyDeployment(board: BoardData): SideLanes {
     candidates.push(lanes);
   }
 
-  // 候補3〜5: 各1レーンを捨てて残り2レーンに集中投下（同盟争覇戦の基本定石）
+  // 候補3〜5: 各1レーンを捨てて残り2レーンに集中投下
   for (const dropLane of LANE_IDS) {
     const focusLanes = LANE_IDS.filter((id) => id !== dropLane);
-    // 敵戦力が多い方のフォーカスレーンを少し厚めにするため、敵合計でソート
     const enemyPowerOf = (id: LaneId) =>
       board.enemy[id].reduce((sum, u) => sum + u.powerM, 0);
     focusLanes.sort((a, b) => enemyPowerOf(b) - enemyPowerOf(a));
@@ -310,7 +306,6 @@ export function optimizeAllyDeployment(board: BoardData): SideLanes {
       const canB = lanes[targetB].length < MAX_UNITS_PER_LANE;
 
       if (canA && canB) {
-        // 敵戦力に対する不足比率が大きい方に配置
         const ratioA = (sumOf(targetA) + 1) / (enemyPowerOf(targetA) + 1);
         const ratioB = (sumOf(targetB) + 1) / (enemyPowerOf(targetB) + 1);
         lanes[ratioA <= ratioB ? targetA : targetB].push(u);
@@ -344,7 +339,7 @@ export function optimizeAllyDeployment(board: BoardData): SideLanes {
     candidates.push(lanes);
   }
 
-  // 各候補から局所探索（1部隊移動 & 2部隊スワップ）でスコアを磨き上げる
+  // 局所探索（1部隊移動 & 2部隊スワップ）
   let bestLanes = candidates[0];
   let bestScore = scoreAllocation(
     bestLanes,
@@ -370,7 +365,6 @@ export function optimizeAllyDeployment(board: BoardData): SideLanes {
       improved = false;
       iterations += 1;
 
-      // 1) 単一部隊のレーン移動
       for (const fromId of LANE_IDS) {
         for (let i = 0; i < current[fromId].length; i++) {
           for (const toId of LANE_IDS) {
@@ -387,12 +381,11 @@ export function optimizeAllyDeployment(board: BoardData): SideLanes {
               board.enemyMultiplier,
               board.sortMode
             );
-            if (nextScore > currentScore + 1e-3) {
+            if (nextScore > currentScore + 1e-6) {
               currentScore = nextScore;
               improved = true;
               break;
             } else {
-              // 元に戻す
               current[toId].pop();
               current[fromId].splice(i, 0, unit);
             }
@@ -404,7 +397,6 @@ export function optimizeAllyDeployment(board: BoardData): SideLanes {
 
       if (improved) continue;
 
-      // 2) 異レーン間の2部隊スワップ
       for (let aIdx = 0; aIdx < LANE_IDS.length; aIdx++) {
         for (let bIdx = aIdx + 1; bIdx < LANE_IDS.length; bIdx++) {
           const laneA = LANE_IDS[aIdx];
@@ -425,7 +417,7 @@ export function optimizeAllyDeployment(board: BoardData): SideLanes {
                 board.enemyMultiplier,
                 board.sortMode
               );
-              if (nextScore > currentScore + 1e-3) {
+              if (nextScore > currentScore + 1e-6) {
                 currentScore = nextScore;
                 improved = true;
                 break;
@@ -448,7 +440,6 @@ export function optimizeAllyDeployment(board: BoardData): SideLanes {
     }
   }
 
-  // 各レーンを見やすいように総力昇順（出撃順）に整列して返す
   return {
     left: [...bestLanes.left].sort((a, b) => a.powerM - b.powerM),
     center: [...bestLanes.center].sort((a, b) => a.powerM - b.powerM),
