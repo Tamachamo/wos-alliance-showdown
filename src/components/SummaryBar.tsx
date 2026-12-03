@@ -11,6 +11,7 @@ import {
   LANE_IDS,
   LANE_SHORT_LABELS,
   LaneId,
+  MAX_UNITS_PER_LANE,
   OverallSimResult,
   SortMode,
 } from '../types';
@@ -20,6 +21,8 @@ interface SummaryBarProps {
   opponentName: string;
   allyName: string;
   sim: OverallSimResult;
+  enemyCounts: Record<LaneId, number>;
+  allyCounts: Record<LaneId, number>;
   enemyMultiplier: number;
   sortMode: SortMode;
   activeMobileLane: LaneId;
@@ -35,6 +38,8 @@ export const SummaryBar: React.FC<SummaryBarProps> = ({
   opponentName,
   allyName,
   sim,
+  enemyCounts,
+  allyCounts,
   enemyMultiplier,
   sortMode,
   activeMobileLane,
@@ -229,6 +234,10 @@ export const SummaryBar: React.FC<SummaryBarProps> = ({
           {LANE_IDS.map((laneId) => {
             const r = sim.lanes[laneId];
             const active = laneId === activeMobileLane;
+            const enemyOver = enemyCounts[laneId] > MAX_UNITS_PER_LANE;
+            const allyOver = allyCounts[laneId] > MAX_UNITS_PER_LANE;
+            const hasOver = enemyOver || allyOver;
+
             const statusDot =
               r.winner === 'ally'
                 ? 'bg-emerald-400'
@@ -244,7 +253,11 @@ export const SummaryBar: React.FC<SummaryBarProps> = ({
                 type="button"
                 onClick={() => onSelectMobileLane(laneId)}
                 className={`rounded-xl border px-2 py-1.5 text-left transition ${
-                  active
+                  hasOver
+                    ? active
+                      ? 'border-red-500 bg-red-950/35 ring-1 ring-red-500/50'
+                      : 'border-red-500/70 bg-red-950/20'
+                    : active
                     ? 'border-sky-400 bg-sky-500/15 shadow-sm'
                     : 'border-slate-800 bg-slate-900/80 hover:border-slate-700'
                 }`}
@@ -252,7 +265,11 @@ export const SummaryBar: React.FC<SummaryBarProps> = ({
                 <div className="flex items-center justify-between">
                   <span
                     className={`text-xs font-bold ${
-                      active ? 'text-sky-200' : 'text-slate-300'
+                      hasOver
+                        ? 'text-red-400'
+                        : active
+                        ? 'text-sky-200'
+                        : 'text-slate-300'
                     }`}
                   >
                     {LANE_SHORT_LABELS[laneId]}レーン
@@ -263,12 +280,16 @@ export const SummaryBar: React.FC<SummaryBarProps> = ({
                   </span>
                 </div>
                 <div className="mt-1 space-y-0.5 font-mono text-[10px] leading-tight">
-                  <div className="flex justify-between text-rose-300">
-                    <span>敵</span>
+                  <div className="flex justify-between items-center text-rose-300">
+                    <span className={enemyOver ? 'text-red-400 font-extrabold' : ''}>
+                      敵{enemyOver ? ` ${enemyCounts[laneId]}/${MAX_UNITS_PER_LANE}` : ''}
+                    </span>
                     <span>{formatPower(r.enemyTotalPowerM)}</span>
                   </div>
-                  <div className="flex justify-between text-sky-300">
-                    <span>味</span>
+                  <div className="flex justify-between items-center text-sky-300">
+                    <span className={allyOver ? 'text-red-400 font-extrabold' : ''}>
+                      味{allyOver ? ` ${allyCounts[laneId]}/${MAX_UNITS_PER_LANE}` : ''}
+                    </span>
                     <span>{formatPower(r.allyTotalPowerM)}</span>
                   </div>
                 </div>
