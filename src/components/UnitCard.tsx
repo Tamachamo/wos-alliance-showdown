@@ -174,19 +174,22 @@ export const UnitCard: React.FC<UnitCardProps> = ({
         {formatPower(unit.powerM)}
       </span>
 
-      {/* クイックレーン移動（スマホ・PC両用） */}
+      {/* クイックレーン移動（上限超過でも移動可能） */}
       {!isDragOverlay && (
         <div className="flex items-center gap-0.5 ml-1 shrink-0">
           {LANE_IDS.filter((id) => id !== laneId).map((target) => {
-            const full = laneCounts[target] >= maxUnitsPerLane;
+            const willExceed = laneCounts[target] >= maxUnitsPerLane;
             return (
               <button
                 key={target}
                 type="button"
-                disabled={full}
                 onClick={() => onMoveToLane(unit.id, target)}
-                className="px-1.5 py-0.5 rounded bg-slate-800/90 hover:bg-slate-700 border border-slate-700/70 text-[10px] text-slate-300 disabled:opacity-25 transition"
-                title={`${LANE_SHORT_LABELS[target]}レーンへ移動`}
+                className="px-1.5 py-0.5 rounded bg-slate-800/90 hover:bg-slate-700 border border-slate-700/70 text-[10px] text-slate-300 transition"
+                title={
+                  willExceed
+                    ? `${LANE_SHORT_LABELS[target]}レーンへ移動（上限20を超過します）`
+                    : `${LANE_SHORT_LABELS[target]}レーンへ移動`
+                }
               >
                 {LANE_SHORT_LABELS[target]}
               </button>
