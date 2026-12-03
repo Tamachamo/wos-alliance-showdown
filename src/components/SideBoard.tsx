@@ -76,6 +76,11 @@ export const SideBoard: React.FC<SideBoardProps> = ({
   };
 
   const totalUnits = laneCounts.left + laneCounts.center + laneCounts.right;
+  const hasOverLimitLane =
+    laneCounts.left > MAX_UNITS_PER_LANE ||
+    laneCounts.center > MAX_UNITS_PER_LANE ||
+    laneCounts.right > MAX_UNITS_PER_LANE;
+
   const grandTotalM =
     localLanes.left.reduce((s, u) => s + u.powerM, 0) +
     localLanes.center.reduce((s, u) => s + u.powerM, 0) +
@@ -105,8 +110,6 @@ export const SideBoard: React.FC<SideBoardProps> = ({
     const overLane = findLaneOfUnit(localLanes, overId);
 
     if (!activeLane || !overLane || activeLane === overLane) return;
-
-    if (localLanes[overLane].length >= MAX_UNITS_PER_LANE) return;
 
     setLocalLanes((prev) => {
       const sourceItems = [...prev[activeLane]];
@@ -203,7 +206,6 @@ export const SideBoard: React.FC<SideBoardProps> = ({
 
   const handleMoveUnitToLane = (fromLane: LaneId, unitId: string, toLane: LaneId) => {
     if (fromLane === toLane) return;
-    if (lanes[toLane].length >= MAX_UNITS_PER_LANE) return;
     const targetUnit = lanes[fromLane].find((u) => u.id === unitId);
     if (!targetUnit) return;
 
@@ -246,8 +248,16 @@ export const SideBoard: React.FC<SideBoardProps> = ({
             {isEnemy ? '相手側：' : '味方側：'}
             {allianceName}
           </h2>
-          <span className="text-xs font-mono text-slate-400 shrink-0">
-            ({totalUnits}/60部隊)
+          <span
+            className={`text-xs font-mono shrink-0 ${
+              totalUnits > 60
+                ? 'text-red-400 font-bold'
+                : hasOverLimitLane
+                ? 'text-red-400 font-semibold'
+                : 'text-slate-400'
+            }`}
+          >
+            ({totalUnits}/60部隊{hasOverLimitLane ? '・上限超過あり' : ''})
           </span>
         </div>
 
