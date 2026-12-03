@@ -357,6 +357,16 @@ export default function App() {
 
   const board = currentRoom?.data ?? createEmptyBoard();
   const sim = useMemo(() => simulateBoard(board), [board]);
+  const enemyCounts: Record<LaneId, number> = {
+    left: board.enemy.left.length,
+    center: board.enemy.center.length,
+    right: board.enemy.right.length,
+  };
+  const allyCounts: Record<LaneId, number> = {
+    left: board.ally.left.length,
+    center: board.ally.center.length,
+    right: board.ally.right.length,
+  };
 
   if (!passcode) {
     return (
@@ -433,6 +443,8 @@ export default function App() {
             opponentName={currentRoom.opponent_name}
             allyName={currentRoom.ally_name}
             sim={sim}
+            enemyCounts={enemyCounts}
+            allyCounts={allyCounts}
             enemyMultiplier={board.enemyMultiplier}
             sortMode={board.sortMode}
             activeMobileLane={activeMobileLane}
