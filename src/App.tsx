@@ -1,12 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Loader2 } from 'lucide-react';
+import { AlertTriangle, Loader2, ShieldAlert } from 'lucide-react';
 import {
+  AllianceSummary,
+  AuthCredentials,
   BoardData,
   LANE_LABELS,
   LaneId,
   LaneSimResult,
   RoomDetail,
   RoomSummary,
+  ShareInfo,
   Side,
   SideLanes,
   SortMode,
@@ -14,10 +17,15 @@ import {
 } from './types';
 import {
   ApiError,
+  checkShareToken,
+  createAlliance,
   createRoom,
+  deleteAlliance,
   deleteRoom,
+  fetchAlliances,
   fetchRoomDetail,
   fetchRooms,
+  updateAlliance,
   updateRoom,
 } from './utils/api';
 import { optimizeAllyDeployment, simulateBoard } from './utils/simulator';
@@ -27,12 +35,21 @@ import { SummaryBar } from './components/SummaryBar';
 import { SideBoard } from './components/SideBoard';
 import { LaneVsStrip } from './components/LaneVsStrip';
 import { RoomModal } from './components/RoomModal';
+import { AllianceModal } from './components/AllianceModal';
 import { BulkImportModal } from './components/BulkImportModal';
 import { ScreenshotImportModal } from './components/ScreenshotImportModal';
 import { SimDetailModal } from './components/SimDetailModal';
 
-const STORAGE_PASSCODE_KEY = 'wos_showdown_passcode';
-const STORAGE_ROOM_KEY = 'wos_showdown_last_room';
+const STORAGE_ADMIN_PASSCODE_KEY = 'wos_showdown_passcode';
+const STORAGE_LAST_ALLIANCE_KEY = 'wos_showdown_last_alliance';
+
+function getSharePasscodeKey(token: string): string {
+  return `wos_showdown_share_pass_${token}`;
+}
+
+function getLastRoomKey(allianceId: string): string {
+  return `wos_showdown_last_room_${allianceId}`;
+}
 
 function createEmptyBoard(): BoardData {
   return {
@@ -43,10 +60,55 @@ function createEmptyBoard(): BoardData {
   };
 }
 
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fallback
+  }
+  try {
+    const tmp = document.createElement('textarea');
+    tmp.value = text;
+    tmp.style.position = 'fixed';
+    tmp.style.opacity = '0';
+    document.body.appendChild(tmp);
+    tmp.focus();
+    tmp.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(tmp);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 export default function App() {
-  const [passcode, setPasscode] = useState<string | null>(() =>
-    localStorage.getItem(STORAGE_PASSCODE_KEY)
-  );
+  // URLの ?share=xxx を初回のみ判定
+  const [shareToken] = useState<string>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return (params.get('share') ?? '').trim();
+  });
+  const isShareMode = Boolean(shareToken);
+
+  // 共有モード事前チェック状態
+  const [shareChecking, setShareChecking] = useState(isShareMode);
+  const [shareInfo, setShareInfo] = useState<ShareInfo | null>(null);
+  const [shareFatalError, setShareFatalError] = useState<string | null>(null);
+
+  // パスコード状態（管理モード／共有モード個別パスコード）
+  const [passcode, setPasscode] = useState<string | null>(() => {
+    if (shareToken) {
+      return localStorage.getItem(getSharePasscodeKey(shareToken));
+    }
+    return localStorage.getItem(STORAGE_ADMIN_PASSCODE_KEY);
+  });
+
+  // 同盟（箱）＆ルーム状態
+  const [alliances, setAlliances] = useState<AllianceSummary[]>([]);
+  const [currentAllianceId, setCurrentAllianceId] = useState<string>('default');
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [currentRoom, setCurrentRoom] = useState<RoomDetail | null>(null);
   const [loading, setLoading] = useState(false);
@@ -61,6 +123,7 @@ export default function App() {
     open: false,
     tab: 'create',
   });
+  const [allianceModalOpen, setAllianceModalOpen] = useState(false);
   const [bulkModal, setBulkModal] = useState<{
     open: boolean;
     side: Side;
@@ -83,51 +146,137 @@ export default function App() {
     }, 3200);
   }, []);
 
+  // 共有モードの事前検証
+  useEffect(() => {
+    if (!isShareMode) return;
+    let cancelled = false;
+
+    (async () => {
+      setShareChecking(true);
+      try {
+        const res = await checkShareToken(shareToken);
+        if (cancelled) return;
+        if (!res.valid || !res.alliance) {
+          setShareFatalError(res.error || '無効な共有URLです');
+          return;
+        }
+        setShareInfo(res.alliance);
+        setCurrentAllianceId(res.alliance.id);
+        document.title = `${res.alliance.name}｜同盟争覇戦シミュレーター`;
+      } catch {
+        if (!cancelled) {
+          setShareFatalError('サーバーに接続できませんでした');
+        }
+      } finally {
+        if (!cancelled) setShareChecking(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isShareMode, shareToken]);
+
+  const isAuthenticated = isShareMode
+    ? Boolean(shareInfo && (!shareInfo.requiresPasscode || passcode))
+    : Boolean(passcode);
+
+  const auth: AuthCredentials = useMemo(
+    () => ({
+      passcode: passcode ?? '',
+      shareToken: isShareMode ? shareToken : undefined,
+    }),
+    [passcode, isShareMode, shareToken]
+  );
+
   const handleLogout = useCallback(() => {
-    localStorage.removeItem(STORAGE_PASSCODE_KEY);
+    if (isShareMode) {
+      localStorage.removeItem(getSharePasscodeKey(shareToken));
+    } else {
+      localStorage.removeItem(STORAGE_ADMIN_PASSCODE_KEY);
+    }
     setPasscode(null);
     setRooms([]);
     setCurrentRoom(null);
     setConflictRoom(null);
-  }, []);
+  }, [isShareMode, shareToken]);
 
-  // ルーム詳細を読み込む
   const loadRoom = useCallback(
-    async (code: string, roomId: string) => {
-      const detail = await fetchRoomDetail(code, roomId);
+    async (creds: AuthCredentials, roomId: string, allianceId: string) => {
+      const detail = await fetchRoomDetail(creds, roomId);
       setCurrentRoom(detail);
       setUndoAllyBackup(null);
       setConflictRoom(null);
       setSaveStatus('saved');
-      localStorage.setItem(STORAGE_ROOM_KEY, detail.id);
+      localStorage.setItem(getLastRoomKey(allianceId), detail.id);
     },
     []
   );
 
-  // 初期ロード
-  const initLoad = useCallback(
-    async (code: string) => {
+  // 指定した箱（同盟）のルーム一覧をロード（空なら初期ルームを自動作成）
+  const loadAllianceRooms = useCallback(
+    async (creds: AuthCredentials, allianceId: string, allianceName: string) => {
+      const list = await fetchRooms(creds, allianceId);
+      if (list.length === 0) {
+        const created = await createRoom(creds, {
+          alliance_id: allianceId,
+          title: '第1回 同盟争覇戦',
+          opponent_name: '相手同盟',
+          ally_name: allianceName || '味方同盟',
+        });
+        setRooms([created]);
+        setCurrentRoom(created);
+        setUndoAllyBackup(null);
+        setConflictRoom(null);
+        setSaveStatus('saved');
+        localStorage.setItem(getLastRoomKey(allianceId), created.id);
+      } else {
+        setRooms(list);
+        const lastId = localStorage.getItem(getLastRoomKey(allianceId));
+        const targetId = list.some((r) => r.id === lastId) ? lastId! : list[0].id;
+        await loadRoom(creds, targetId, allianceId);
+      }
+    },
+    [loadRoom]
+  );
+
+  // 認証完了後の初期ロード
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let cancelled = false;
+
+    (async () => {
       setLoading(true);
       setErrorMsg(null);
       try {
-        const list = await fetchRooms(code);
-        if (list.length === 0) {
-          const created = await createRoom(code, {
-            title: `第1回 同盟争覇戦`,
-            opponent_name: '相手同盟',
-            ally_name: '味方同盟',
-          });
-          setRooms([created]);
-          setCurrentRoom(created);
-          localStorage.setItem(STORAGE_ROOM_KEY, created.id);
-        } else {
-          setRooms(list);
-          const lastId = localStorage.getItem(STORAGE_ROOM_KEY);
-          const targetId = list.some((r) => r.id === lastId) ? lastId! : list[0].id;
-          await loadRoom(code, targetId);
+        if (isShareMode && shareInfo) {
+          await loadAllianceRooms(auth, shareInfo.id, shareInfo.name);
+          return;
+        }
+
+        const list = await fetchAlliances(auth);
+        if (cancelled) return;
+        setAlliances(list);
+
+        const params = new URLSearchParams(window.location.search);
+        const urlAllianceId = params.get('alliance');
+        const savedAllianceId = localStorage.getItem(STORAGE_LAST_ALLIANCE_KEY);
+
+        const target =
+          list.find((a) => a.id === urlAllianceId) ||
+          list.find((a) => a.id === savedAllianceId) ||
+          list[0];
+
+        if (target) {
+          setCurrentAllianceId(target.id);
+          localStorage.setItem(STORAGE_LAST_ALLIANCE_KEY, target.id);
+          await loadAllianceRooms(auth, target.id, target.name);
         }
       } catch (err) {
-        if (err instanceof ApiError && err.status === 401) {
+        if (cancelled) return;
+        if (err instanceof ApiError && err.invalidShare) {
+          setShareFatalError(err.message);
+        } else if (err instanceof ApiError && err.status === 401) {
           handleLogout();
         } else {
           setErrorMsg(
@@ -135,44 +284,41 @@ export default function App() {
           );
         }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
-    },
-    [handleLogout, loadRoom]
-  );
+    })();
 
-  useEffect(() => {
-    if (passcode) {
-      void initLoad(passcode);
-    }
-  }, [passcode, initLoad]);
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, isShareMode, shareInfo, auth, loadAllianceRooms, handleLogout]);
 
   // 複数人同時編集向けの定期バックグラウンド同期 (12秒ごと)
   useEffect(() => {
-    if (!passcode || !currentRoom?.id) return;
+    if (!isAuthenticated || !currentRoom?.id) return;
     const roomId = currentRoom.id;
 
     const timer = window.setInterval(async () => {
       if (hasPendingSaveRef.current || conflictRoom) return;
       try {
-        const latest = await fetchRoomDetail(passcode, roomId);
+        const latest = await fetchRoomDetail(auth, roomId);
         const cur = currentRoomRef.current;
         if (cur && cur.id === latest.id && latest.version > cur.version) {
           setCurrentRoom(latest);
           showToast('他メンバーの更新を反映しました');
         }
       } catch {
-        // ポーリング失敗時はサイレントに無視
+        // ポーリング失敗時は無視
       }
     }, 12000);
 
     return () => window.clearInterval(timer);
-  }, [passcode, currentRoom?.id, conflictRoom, showToast]);
+  }, [isAuthenticated, auth, currentRoom?.id, conflictRoom, showToast]);
 
   // D1へデバウンス自動保存
   const scheduleSave = useCallback(
     (roomSnapshot: RoomDetail, force = false) => {
-      if (!passcode) return;
+      if (!isAuthenticated) return;
       if (saveTimerRef.current) {
         window.clearTimeout(saveTimerRef.current);
       }
@@ -181,7 +327,7 @@ export default function App() {
 
       saveTimerRef.current = window.setTimeout(async () => {
         try {
-          const updated = await updateRoom(passcode, roomSnapshot.id, {
+          const updated = await updateRoom(auth, roomSnapshot.id, {
             data: roomSnapshot.data,
             expectedVersion: roomSnapshot.version,
             force,
@@ -206,6 +352,8 @@ export default function App() {
           if (err instanceof ApiError && err.conflict && err.latestRoom) {
             setSaveStatus('conflict');
             setConflictRoom(err.latestRoom);
+          } else if (err instanceof ApiError && err.invalidShare) {
+            setShareFatalError(err.message);
           } else if (err instanceof ApiError && err.status === 401) {
             handleLogout();
           } else {
@@ -214,7 +362,7 @@ export default function App() {
         }
       }, 550);
     },
-    [passcode, handleLogout]
+    [isAuthenticated, auth, handleLogout]
   );
 
   // 盤面データ更新ヘルパー
@@ -233,13 +381,88 @@ export default function App() {
     [scheduleSave]
   );
 
+  // 同盟（箱）の切り替え（管理者モードのみ）
+  const handleSelectAlliance = async (allianceId: string) => {
+    if (isShareMode || allianceId === currentAllianceId) return;
+    const target = alliances.find((a) => a.id === allianceId);
+    if (!target) return;
+
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      hasPendingSaveRef.current = false;
+    }
+
+    setSyncing(true);
+    setCurrentAllianceId(target.id);
+    localStorage.setItem(STORAGE_LAST_ALLIANCE_KEY, target.id);
+    try {
+      await loadAllianceRooms(auth, target.id, target.name);
+      showToast(`「${target.name}」の箱に切り替えました`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '箱の切り替えに失敗しました');
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleCopyShareUrl = async (alliance: AllianceSummary) => {
+    const url = `${window.location.origin}/?share=${encodeURIComponent(alliance.share_token)}`;
+    const ok = await copyText(url);
+    if (ok) {
+      showToast(`「${alliance.name}」の専用URLをコピーしました`);
+    } else {
+      window.prompt('専用URLをコピーしてください', url);
+    }
+  };
+
+  const handleCopyCurrentShareUrl = () => {
+    const current = alliances.find((a) => a.id === currentAllianceId);
+    if (current) void handleCopyShareUrl(current);
+  };
+
+  const handleCreateAlliance = async (payload: { name: string; passcode: string }) => {
+    const created = await createAlliance(auth, payload);
+    const updatedList = await fetchAlliances(auth);
+    setAlliances(updatedList);
+    setCurrentAllianceId(created.id);
+    localStorage.setItem(STORAGE_LAST_ALLIANCE_KEY, created.id);
+    await loadAllianceRooms(auth, created.id, created.name);
+    showToast(`「${created.name}」の箱を作成しました`);
+  };
+
+  const handleUpdateAlliance = async (
+    id: string,
+    payload: { name?: string; passcode?: string; regenerate_token?: boolean }
+  ) => {
+    const updated = await updateAlliance(auth, id, payload);
+    setAlliances((prev) => prev.map((a) => (a.id === id ? updated : a)));
+    if (payload.regenerate_token) {
+      await handleCopyShareUrl(updated);
+    } else {
+      showToast(`「${updated.name}」の設定を更新しました`);
+    }
+  };
+
+  const handleDeleteAlliance = async (id: string) => {
+    await deleteAlliance(auth, id);
+    const remaining = alliances.filter((a) => a.id !== id);
+    setAlliances(remaining);
+    if (currentAllianceId === id && remaining.length > 0) {
+      const next = remaining[0];
+      setCurrentAllianceId(next.id);
+      localStorage.setItem(STORAGE_LAST_ALLIANCE_KEY, next.id);
+      await loadAllianceRooms(auth, next.id, next.name);
+    }
+    showToast('箱を削除しました');
+  };
+
   const handleManualSync = async () => {
-    if (!passcode || !currentRoom) return;
+    if (!isAuthenticated || !currentRoom) return;
     setSyncing(true);
     try {
       const [list, latest] = await Promise.all([
-        fetchRooms(passcode),
-        fetchRoomDetail(passcode, currentRoom.id),
+        fetchRooms(auth, currentAllianceId),
+        fetchRoomDetail(auth, currentRoom.id),
       ]);
       setRooms(list);
       setCurrentRoom(latest);
@@ -254,10 +477,10 @@ export default function App() {
   };
 
   const handleSelectRoom = async (roomId: string) => {
-    if (!passcode || roomId === currentRoom?.id) return;
+    if (!isAuthenticated || roomId === currentRoom?.id) return;
     setSyncing(true);
     try {
-      await loadRoom(passcode, roomId);
+      await loadRoom(auth, roomId, currentAllianceId);
     } finally {
       setSyncing(false);
     }
@@ -270,12 +493,24 @@ export default function App() {
     sourceRoomId?: string;
     copyMode: 'none' | 'ally_only' | 'all';
   }) => {
-    if (!passcode) return;
-    const created = await createRoom(passcode, payload);
+    if (!isAuthenticated) return;
+    const created = await createRoom(auth, {
+      ...payload,
+      alliance_id: currentAllianceId,
+    });
     setRooms((prev) => [created, ...prev]);
     setCurrentRoom(created);
     setUndoAllyBackup(null);
-    localStorage.setItem(STORAGE_ROOM_KEY, created.id);
+    localStorage.setItem(getLastRoomKey(currentAllianceId), created.id);
+    if (!isShareMode) {
+      setAlliances((prev) =>
+        prev.map((a) =>
+          a.id === currentAllianceId
+            ? { ...a, room_count: (a.room_count ?? 0) + 1 }
+            : a
+        )
+      );
+    }
     showToast(`ルーム「${created.title}」を作成しました`);
   };
 
@@ -284,8 +519,8 @@ export default function App() {
     opponent_name: string;
     ally_name: string;
   }) => {
-    if (!passcode || !currentRoom) return;
-    const updated = await updateRoom(passcode, currentRoom.id, {
+    if (!isAuthenticated || !currentRoom) return;
+    const updated = await updateRoom(auth, currentRoom.id, {
       ...payload,
       force: true,
     });
@@ -308,12 +543,21 @@ export default function App() {
   };
 
   const handleDeleteRoom = async (id: string) => {
-    if (!passcode) return;
-    await deleteRoom(passcode, id);
+    if (!isAuthenticated) return;
+    await deleteRoom(auth, id);
     const remaining = rooms.filter((r) => r.id !== id);
     setRooms(remaining);
+    if (!isShareMode) {
+      setAlliances((prev) =>
+        prev.map((a) =>
+          a.id === currentAllianceId
+            ? { ...a, room_count: Math.max(0, (a.room_count ?? 1) - 1) }
+            : a
+        )
+      );
+    }
     if (currentRoom?.id === id && remaining.length > 0) {
-      await loadRoom(passcode, remaining[0].id);
+      await loadRoom(auth, remaining[0].id, currentAllianceId);
     }
     showToast('ルームを削除しました');
   };
@@ -409,11 +653,43 @@ export default function App() {
     right: board.ally.right.length,
   };
 
-  if (!passcode) {
+  // 共有URLチェック中
+  if (shareChecking) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-2 bg-frost-950 text-slate-400">
+        <Loader2 className="w-7 h-7 animate-spin text-sky-400" />
+        <span className="text-xs">専用URLを確認中...</span>
+      </div>
+    );
+  }
+
+  // 無効な共有URLエラー画面
+  if (shareFatalError) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4 bg-frost-950">
+        <div className="w-full max-w-md rounded-2xl border border-rose-500/40 bg-slate-900 p-6 text-center space-y-3 shadow-2xl">
+          <div className="w-12 h-12 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 mx-auto">
+            <ShieldAlert className="w-6 h-6" />
+          </div>
+          <h1 className="text-base font-bold text-slate-100">アクセスできません</h1>
+          <p className="text-xs text-slate-300 leading-relaxed">{shareFatalError}</p>
+        </div>
+      </div>
+    );
+  }
+
+  // パスコード認証が必要な場合（管理モード、または個別パスコード付きの共有箱）
+  if (!isAuthenticated) {
     return (
       <PasscodeGate
+        shareToken={isShareMode ? shareToken : undefined}
+        allianceName={isShareMode ? shareInfo?.name : undefined}
         onAuthenticated={(code) => {
-          localStorage.setItem(STORAGE_PASSCODE_KEY, code);
+          if (isShareMode) {
+            localStorage.setItem(getSharePasscodeKey(shareToken), code);
+          } else {
+            localStorage.setItem(STORAGE_ADMIN_PASSCODE_KEY, code);
+          }
           setPasscode(code);
         }}
       />
@@ -423,10 +699,18 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col bg-frost-950 text-slate-100">
       <Header
+        isShareMode={isShareMode}
+        lockedAllianceName={shareInfo?.name}
+        canLogout={!isShareMode || Boolean(shareInfo?.requiresPasscode)}
+        alliances={alliances}
+        currentAllianceId={currentAllianceId}
         rooms={rooms}
         currentRoom={currentRoom}
         saveStatus={saveStatus}
         syncing={syncing}
+        onSelectAlliance={handleSelectAlliance}
+        onOpenAllianceModal={() => setAllianceModalOpen(true)}
+        onCopyCurrentShareUrl={handleCopyCurrentShareUrl}
         onSelectRoom={handleSelectRoom}
         onOpenRoomModal={(tab) => setRoomModal({ open: true, tab })}
         onOpenScreenshotImport={() => setScreenshotModalOpen(true)}
@@ -556,6 +840,20 @@ export default function App() {
         onDeleteRoom={handleDeleteRoom}
       />
 
+      {!isShareMode && (
+        <AllianceModal
+          isOpen={allianceModalOpen}
+          alliances={alliances}
+          currentAllianceId={currentAllianceId}
+          onClose={() => setAllianceModalOpen(false)}
+          onSelectAlliance={handleSelectAlliance}
+          onCreateAlliance={handleCreateAlliance}
+          onUpdateAlliance={handleUpdateAlliance}
+          onDeleteAlliance={handleDeleteAlliance}
+          onCopyShareUrl={handleCopyShareUrl}
+        />
+      )}
+
       <BulkImportModal
         isOpen={bulkModal.open}
         side={bulkModal.side}
@@ -571,7 +869,7 @@ export default function App() {
 
       <ScreenshotImportModal
         isOpen={screenshotModalOpen}
-        passcode={passcode}
+        auth={auth}
         initialLane={activeMobileLane}
         opponentName={currentRoom?.opponent_name ?? '相手同盟'}
         allyName={currentRoom?.ally_name ?? '味方同盟'}
