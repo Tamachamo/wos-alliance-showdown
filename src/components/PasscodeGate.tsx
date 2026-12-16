@@ -3,10 +3,16 @@ import { Delete, Lock, ShieldAlert, Snowflake } from 'lucide-react';
 import { verifyPasscode } from '../utils/api';
 
 interface PasscodeGateProps {
+  shareToken?: string;
+  allianceName?: string;
   onAuthenticated: (passcode: string) => void;
 }
 
-export const PasscodeGate: React.FC<PasscodeGateProps> = ({ onAuthenticated }) => {
+export const PasscodeGate: React.FC<PasscodeGateProps> = ({
+  shareToken,
+  allianceName,
+  onAuthenticated,
+}) => {
   const [digits, setDigits] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
@@ -15,7 +21,7 @@ export const PasscodeGate: React.FC<PasscodeGateProps> = ({ onAuthenticated }) =
     setChecking(true);
     setError(null);
     try {
-      const ok = await verifyPasscode(code);
+      const ok = await verifyPasscode(code, shareToken);
       if (ok) {
         onAuthenticated(code);
       } else {
@@ -68,11 +74,13 @@ export const PasscodeGate: React.FC<PasscodeGateProps> = ({ onAuthenticated }) =
             <Snowflake className="w-6 h-6" />
           </div>
           <h1 className="text-lg font-bold text-slate-100">
-            ホワサバ 同盟争覇戦ツール
+            {allianceName ? `${allianceName}` : 'ホワサバ 同盟争覇戦ツール'}
           </h1>
           <p className="text-xs text-slate-400 mt-1 flex items-center gap-1">
             <Lock className="w-3.5 h-3.5" />
-            同盟共有パスコード（4桁数字）を入力
+            {allianceName
+              ? '専用パスコード（4桁数字）を入力'
+              : '管理者パスコード（4桁数字）を入力'}
           </p>
         </div>
 
