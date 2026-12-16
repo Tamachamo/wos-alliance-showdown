@@ -1,7 +1,8 @@
-import { Env, jsonResponse, requireAuth } from '../_auth';
+import { Env, jsonResponse, resolveAuth } from '../_auth';
 
 interface RoomFullRow {
   id: string;
+  alliance_id: string;
   title: string;
   opponent_name: string;
   ally_name: string;
@@ -14,6 +15,7 @@ interface RoomFullRow {
 function serializeRoom(row: RoomFullRow) {
   return {
     id: row.id,
+    alliance_id: row.alliance_id,
     title: row.title,
     opponent_name: row.opponent_name,
     ally_name: row.ally_name,
@@ -25,14 +27,19 @@ function serializeRoom(row: RoomFullRow) {
 }
 
 export const onRequestGet: PagesFunction<Env> = async ({ request, env, params }) => {
-  const authError = requireAuth(request, env);
-  if (authError) return authError;
+  const auth = await resolveAuth(request, env);
+  if (!auth.ok) return auth.response;
 
   const id = String(params.id ?? '');
   try {
-    const row = await env.DB.prepare('SELECT * FROM rooms WHERE id = ?')
-      .bind(id)
-      .first<RoomFullRow>();
+    const row =
+      auth.mode === 'share'
+        ? await env.DB.prepare('SELECT * FROM rooms WHERE id = ? AND alliance_id = ?')
+            .bind(id, auth.alliance.id)
+            .first<RoomFullRow>()
+        : await env.DB.prepare('SELECT * FROM rooms WHERE id = ?')
+            .bind(id)
+            .first<RoomFullRow>();
 
     if (!row) {
       return jsonResponse({ error: '指定されたルームが見つかりません' }, 404);
@@ -45,8 +52,8 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, params })
 };
 
 export const onRequestPut: PagesFunction<Env> = async ({ request, env, params }) => {
-  const authError = requireAuth(request, env);
-  if (authError) return authError;
+  const auth = await resolveAuth(request, env);
+  if (!auth.ok) return auth.response;
 
   const id = String(params.id ?? '');
   try {
@@ -59,9 +66,14 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env, params })
       force?: boolean;
     };
 
-    const existing = await env.DB.prepare('SELECT * FROM rooms WHERE id = ?')
-      .bind(id)
-      .first<RoomFullRow>();
+    const existing =
+      auth.mode === 'share'
+        ? await env.DB.prepare('SELECT * FROM rooms WHERE id = ? AND alliance_id = ?')
+            .bind(id, auth.alliance.id)
+            .first<RoomFullRow>()
+        : await env.DB.prepare('SELECT * FROM rooms WHERE id = ?')
+            .bind(id)
+            .first<RoomFullRow>();
 
     if (!existing) {
       return jsonResponse({ error: '指定されたルームが見つかりません' }, 404);
@@ -82,26 +94,40 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env, params })
       );
     }
 
-    const nextTitle = body.title !== undefined ? body.title.trim() || existing.title : existing.title;
+    const nextTitle =
+      body.title !== undefined ? body.title.trim() || existing.title : existing.title;
     const nextOpponent =
-      body.opponent_name !== undefined ? body.opponent_name.trim() || '相手同盟' : existing.opponent_name;
+      body.opponent_name !== undefined
+        ? body.opponent_name.trim() || '相手同盟'
+        : existing.opponent_name;
     const nextAlly =
       body.ally_name !== undefined ? body.ally_name.trim() || '味方同盟' : existing.ally_name;
-    const nextDataJson = body.data !== undefined ? JSON.stringify(body.data) : existing.data_json;
+    const nextDataJson =
+      body.data !== undefined ? JSON.stringify(body.data) : existing.data_json;
     const nextVersion = existing.version + 1;
     const now = new Date().toISOString();
 
     await env.DB.prepare(
       `UPDATE rooms
        SET title = ?, opponent_name = ?, ally_name = ?, data_json = ?, version = ?, updated_at = ?
-       WHERE id = ?`
+       WHERE id = ? AND alliance_id = ?`
     )
-      .bind(nextTitle, nextOpponent, nextAlly, nextDataJson, nextVersion, now, id)
+      .bind(
+        nextTitle,
+        nextOpponent,
+        nextAlly,
+        nextDataJson,
+        nextVersion,
+        now,
+        id,
+        existing.alliance_id
+      )
       .run();
 
     return jsonResponse({
       room: {
         id,
+        alliance_id: existing.alliance_id,
         title: nextTitle,
         opponent_name: nextOpponent,
         ally_name: nextAlly,
@@ -118,12 +144,18 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env, params })
 };
 
 export const onRequestDelete: PagesFunction<Env> = async ({ request, env, params }) => {
-  const authError = requireAuth(request, env);
-  if (authError) return authError;
+  const auth = await resolveAuth(request, env);
+  if (!auth.ok) return auth.response;
 
   const id = String(params.id ?? '');
   try {
-    await env.DB.prepare('DELETE FROM rooms WHERE id = ?').bind(id).run();
+    if (auth.mode === 'share') {
+      await env.DB.prepare('DELETE FROM rooms WHERE id = ? AND alliance_id = ?')
+        .bind(id, auth.alliance.id)
+        .run();
+    } else {
+      await env.DB.prepare('DELETE FROM rooms WHERE id = ?').bind(id).run();
+    }
     return jsonResponse({ ok: true });
   } catch (err) {
     console.error('DELETE /api/rooms/:id error:', err);
