@@ -13,10 +13,13 @@ import {
   Trash2,
   Upload,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import { AuthCredentials, LANE_IDS, LANE_LABELS, LaneId, Unit } from '../types';
 import { analyzeScreenshot, OcrSideEntry } from '../utils/api';
 import { createUnit, formatPower, normalizeHalfWidth } from '../utils/format';
+
+const SAMPLE_IMAGE_PATH = '/sample-screenshot.jpg';
 
 interface ScreenshotImportModalProps {
   isOpen: boolean;
@@ -130,6 +133,10 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
   const [usedModel, setUsedModel] = useState<string | null>(null);
   const [excludedDuplicates, setExcludedDuplicates] = useState(0);
 
+  // サンプル画像プレビュー用
+  const [sampleZoomOpen, setSampleZoomOpen] = useState(false);
+  const [sampleLoadError, setSampleLoadError] = useState(false);
+
   // プレビュー編集用
   const [allyRows, setAllyRows] = useState<EditableUnitRow[]>([]);
   const [enemyRows, setEnemyRows] = useState<EditableUnitRow[]>([]);
@@ -149,8 +156,19 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
     if (isOpen) {
       setSelectedLane(initialLane);
       setErrorMsg(null);
+      setSampleLoadError(false);
     }
   }, [isOpen, initialLane]);
+
+  // Escキーでサンプル拡大表示を閉じる
+  useEffect(() => {
+    if (!sampleZoomOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSampleZoomOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sampleZoomOpen]);
 
   const addFiles = useCallback((incoming: FileList | File[]) => {
     const list = Array.from(incoming).filter((f) => f.type.startsWith('image/'));
@@ -204,6 +222,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
     setAllyRows([]);
     setEnemyRows([]);
     setAutoDetectedLane(null);
+    setSampleZoomOpen(false);
     setErrorMsg(null);
     onClose();
   };
@@ -447,7 +466,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                   }
                 }}
                 onClick={() => !analyzing && fileInputRef.current?.click()}
-                className="cursor-pointer rounded-2xl border-2 border-dashed border-slate-700 hover:border-sky-500/70 bg-slate-950/50 hover:bg-sky-950/15 p-6 text-center transition"
+                className="cursor-pointer rounded-2xl border-2 border-dashed border-slate-700 hover:border-sky-500/70 bg-slate-950/50 hover:bg-sky-950/15 p-5 sm:p-6 text-center transition"
               >
                 <input
                   ref={fileInputRef}
@@ -469,8 +488,65 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
                 <div className="text-xs text-slate-400 mt-1">
                   PCはドラッグ＆ドロップ、または <span className="font-mono text-sky-300">Ctrl+V</span> で貼り付け可能
                 </div>
-                <div className="text-[11px] text-slate-500 mt-2">
-                  ※ 青（左）＝味方・赤（右）＝相手／同じ番号の2戦目・見切れ行は自動除外されます
+              </div>
+
+              {/* 取り込み画像の例 */}
+              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+                <div className="flex items-start gap-3">
+                  {!sampleLoadError ? (
+                    <button
+                      type="button"
+                      onClick={() => setSampleZoomOpen(true)}
+                      className="relative group shrink-0 w-20 sm:w-24 rounded-lg border border-slate-700 hover:border-sky-400 overflow-hidden bg-slate-900 transition"
+                      title="タップして拡大表示"
+                    >
+                      <img
+                        src={SAMPLE_IMAGE_PATH}
+                        alt="取り込み画像の例（戦況画面）"
+                        onError={() => setSampleLoadError(true)}
+                        className="w-full h-32 sm:h-36 object-cover object-top"
+                      />
+                      <span className="absolute inset-x-0 bottom-0 bg-slate-950/80 py-1 text-[10px] font-bold text-sky-300 flex items-center justify-center gap-0.5 group-hover:bg-sky-600/90 group-hover:text-white transition">
+                        <ZoomIn className="w-3 h-3" />
+                        拡大
+                      </span>
+                    </button>
+                  ) : (
+                    <div className="shrink-0 w-20 sm:w-24 h-32 sm:h-36 rounded-lg border border-dashed border-slate-700 bg-slate-900/70 flex items-center justify-center p-2 text-center text-[10px] text-slate-500">
+                      public/sample-screenshot.jpg 未配置
+                    </div>
+                  )}
+
+                  <div className="flex-1 min-w-0 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-100">
+                        取り込み画像の例（同盟争覇戦「戦況」画面）
+                      </span>
+                      {!sampleLoadError && (
+                        <button
+                          type="button"
+                          onClick={() => setSampleZoomOpen(true)}
+                          className="hidden sm:inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800/90 hover:bg-slate-700 px-2 py-1 text-[11px] font-semibold text-sky-300 transition shrink-0"
+                        >
+                          <ZoomIn className="w-3 h-3" />
+                          画像を拡大して見る
+                        </button>
+                      )}
+                    </div>
+                    <ul className="text-[11px] text-slate-400 space-y-1 list-disc list-inside leading-relaxed">
+                      <li>
+                        <span className="text-sky-300 font-semibold">左側（青）＝味方</span>、
+                        <span className="text-rose-300 font-semibold">右側（赤）＝相手</span>
+                        として自動振り分けされます。
+                      </li>
+                      <li>
+                        1〜20番まで画面をスクロールしながら複数枚スクショしてまとめて選択してください。
+                      </li>
+                      <li>
+                        同じ番号が連続する連戦（2戦目）や上下で見切れた行は自動で除外されます。
+                      </li>
+                    </ul>
+                  </div>
                 </div>
               </div>
 
@@ -858,6 +934,36 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
           </div>
         </div>
       </div>
+
+      {/* サンプル画像の拡大モーダル */}
+      {sampleZoomOpen && (
+        <div
+          onClick={() => setSampleZoomOpen(false)}
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/90 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-w-md w-full flex flex-col items-center gap-2"
+          >
+            <div className="w-full flex items-center justify-between text-xs text-slate-200 px-1">
+              <span className="font-bold">取り込み画像の例（戦況画面）</span>
+              <button
+                type="button"
+                onClick={() => setSampleZoomOpen(false)}
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-800 hover:bg-slate-700 px-2.5 py-1 text-xs text-slate-200"
+              >
+                <X className="w-4 h-4" />
+                閉じる
+              </button>
+            </div>
+            <img
+              src={SAMPLE_IMAGE_PATH}
+              alt="取り込み画像の例（拡大）"
+              className="max-h-[82vh] w-auto max-w-full rounded-xl border border-slate-700 shadow-2xl object-contain"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };
