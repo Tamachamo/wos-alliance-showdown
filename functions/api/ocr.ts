@@ -1,4 +1,4 @@
-import { Env, jsonResponse, requireAuth } from './_auth';
+import { Env, jsonResponse, resolveAuth } from './_auth';
 
 const DEFAULT_MODELS = [
   'gemini-4-hydrogen',
@@ -173,8 +173,8 @@ async function callGeminiVision(
 }
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
-  const authError = requireAuth(request, env);
-  if (authError) return authError;
+  const auth = await resolveAuth(request, env);
+  if (!auth.ok) return auth.response;
 
   const apiKey = env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
@@ -209,7 +209,6 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     for (const model of candidates) {
       try {
         const result = await callGeminiVision(apiKey, model, imageBase64, mimeType);
-        // 画像データは保存せず、解析結果のみ返却して即時破棄
         return jsonResponse({ ...result, model });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
