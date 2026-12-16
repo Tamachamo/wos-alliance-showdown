@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import {
   BoardData,
+  LANE_LABELS,
   LaneId,
   LaneSimResult,
   RoomDetail,
@@ -27,6 +28,7 @@ import { SideBoard } from './components/SideBoard';
 import { LaneVsStrip } from './components/LaneVsStrip';
 import { RoomModal } from './components/RoomModal';
 import { BulkImportModal } from './components/BulkImportModal';
+import { ScreenshotImportModal } from './components/ScreenshotImportModal';
 import { SimDetailModal } from './components/SimDetailModal';
 
 const STORAGE_PASSCODE_KEY = 'wos_showdown_passcode';
@@ -64,6 +66,7 @@ export default function App() {
     side: Side;
     laneId: LaneId;
   }>({ open: false, side: 'enemy', laneId: 'left' });
+  const [screenshotModalOpen, setScreenshotModalOpen] = useState(false);
   const [simDetail, setSimDetail] = useState<LaneSimResult | null>(null);
   const [undoAllyBackup, setUndoAllyBackup] = useState<SideLanes | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -328,6 +331,44 @@ export default function App() {
     showToast(`${units.length}部隊をインポートしました`);
   };
 
+  // スクショ解析結果の一括反映
+  const handleScreenshotApply = (payload: {
+    laneId: LaneId;
+    target: 'both' | 'ally' | 'enemy';
+    mode: 'replace' | 'append';
+    allyUnits: Unit[];
+    enemyUnits: Unit[];
+  }) => {
+    const { laneId, target, mode, allyUnits, enemyUnits } = payload;
+    updateBoard((prev) => {
+      const nextEnemyLane =
+        target === 'both' || target === 'enemy'
+          ? mode === 'replace'
+            ? enemyUnits
+            : [...prev.enemy[laneId], ...enemyUnits]
+          : prev.enemy[laneId];
+
+      const nextAllyLane =
+        target === 'both' || target === 'ally'
+          ? mode === 'replace'
+            ? allyUnits
+            : [...prev.ally[laneId], ...allyUnits]
+          : prev.ally[laneId];
+
+      return {
+        ...prev,
+        enemy: { ...prev.enemy, [laneId]: nextEnemyLane },
+        ally: { ...prev.ally, [laneId]: nextAllyLane },
+      };
+    });
+
+    setActiveMobileLane(laneId);
+    const parts: string[] = [];
+    if (target === 'both' || target === 'ally') parts.push(`味方${allyUnits.length}部隊`);
+    if (target === 'both' || target === 'enemy') parts.push(`相手${enemyUnits.length}部隊`);
+    showToast(`${LANE_LABELS[laneId]}に ${parts.join('・')} を自動登録しました`);
+  };
+
   // 自動最適配置
   const handleOptimize = () => {
     if (!currentRoom) return;
@@ -388,6 +429,7 @@ export default function App() {
         syncing={syncing}
         onSelectRoom={handleSelectRoom}
         onOpenRoomModal={(tab) => setRoomModal({ open: true, tab })}
+        onOpenScreenshotImport={() => setScreenshotModalOpen(true)}
         onManualSync={handleManualSync}
         onLogout={handleLogout}
       />
@@ -525,6 +567,16 @@ export default function App() {
         }
         onClose={() => setBulkModal((p) => ({ ...p, open: false }))}
         onImport={handleBulkImport}
+      />
+
+      <ScreenshotImportModal
+        isOpen={screenshotModalOpen}
+        passcode={passcode}
+        initialLane={activeMobileLane}
+        opponentName={currentRoom?.opponent_name ?? '相手同盟'}
+        allyName={currentRoom?.ally_name ?? '味方同盟'}
+        onClose={() => setScreenshotModalOpen(false)}
+        onApply={handleScreenshotApply}
       />
 
       <SimDetailModal
