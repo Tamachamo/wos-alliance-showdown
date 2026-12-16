@@ -1,20 +1,16 @@
 import { Unit } from '../types';
 
 /**
- * 実数（総力）を見やすい単位表記に整形する
- * - 1,000,000 未満: ○.○K
- * - 1,000,000 以上: ○.○M（自動切替）
- * - 1,000,000,000 以上: ○.○B（自動切替）
+ * 実数（総力）をすべて K 単位（カンマ付き ○,○○○.○K）に整形する
+ * 例: 125400 -> "125.4K" / 3004000 -> "3,004.0K" / 60120000 -> "60,120.0K"
  */
 export function formatPower(power: number): string {
   if (!Number.isFinite(power) || power <= 0) return '0.0K';
-  if (power >= 999_950_000) {
-    return `${(power / 1_000_000_000).toFixed(1)}B`;
-  }
-  if (power >= 999_950) {
-    return `${(power / 1_000_000).toFixed(1)}M`;
-  }
-  return `${(power / 1_000).toFixed(1)}K`;
+  const valK = power / 1_000;
+  return `${valK.toLocaleString('en-US', {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  })}K`;
 }
 
 /**
@@ -25,7 +21,7 @@ export function normalizeHalfWidth(input: string): string {
     .replace(/[０-９Ａ-Ｚａ-ｚ．・，]/g, (ch) =>
       String.fromCharCode(ch.charCodeAt(0) - 0xfee0)
     )
-    .replace(/　/g, ' ');
+    .replace(/ /g, ' ');
 }
 
 /**
@@ -46,9 +42,9 @@ export interface ParsedImportLine {
 /**
  * 改行区切りテキストから部隊一覧をパースする
  * 対応例:
- *  - "125400" / "125,400"
- *  - "たろう 125400" / "たろう, 125,400"
- *  - "たろう 125.4K" / "じろう 1.5M"（単位付きテキストの貼り付けにも対応）
+ *  - "125400" / "125,400" / "3004000"
+ *  - "たろう 125400" / "たろう, 3,004,000"
+ *  - "たろう 3,004K" / "じろう 125.4K"
  */
 export function parseBulkUnitsText(text: string): ParsedImportLine[] {
   const lines = text
@@ -59,8 +55,6 @@ export function parseBulkUnitsText(text: string): ParsedImportLine[] {
   return lines.map((raw) => {
     const normalized = normalizeHalfWidth(raw).trim();
 
-    // 1) 区切り文字あり（または数値のみ行）を優先マッチ
-    // 2) 区切りなし（例: "たろう125400"）にフォールバック
     const match =
       normalized.match(
         /^(?:(.*?)[\s\t,]+)?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*([kKmMbB])?$/
