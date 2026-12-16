@@ -21,7 +21,7 @@ export const LANE_SHORT_LABELS: Record<LaneId, string> = {
 export interface Unit {
   id: string;
   name: string;
-  /** 内部保持はすべて M (ミリオン) 単位。例: 1.5B -> 1500 */
+  /** 内部保持は実数（総力） */
   powerM: number;
   preferredUnit: PowerUnit;
 }
@@ -41,8 +41,31 @@ export interface BoardData {
   sortMode: SortMode;
 }
 
+export interface AllianceSummary {
+  id: string;
+  name: string;
+  share_token: string;
+  passcode: string;
+  sort_order: number;
+  room_count?: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface ShareInfo {
+  id: string;
+  name: string;
+  requiresPasscode: boolean;
+}
+
+export interface AuthCredentials {
+  passcode: string;
+  shareToken?: string;
+}
+
 export interface RoomSummary {
   id: string;
+  alliance_id?: string;
   title: string;
   opponent_name: string;
   ally_name: string;
