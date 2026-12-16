@@ -1,6 +1,8 @@
 export interface Env {
   DB: D1Database;
   APP_PASSCODE?: string;
+  GEMINI_API_KEY?: string;
+  GEMINI_MODEL?: string;
 }
 
 export const DEFAULT_PASSCODE = '4838';
