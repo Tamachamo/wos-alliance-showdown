@@ -14,13 +14,13 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { LANE_IDS, LANE_LABELS, LaneId, Unit } from '../types';
+import { AuthCredentials, LANE_IDS, LANE_LABELS, LaneId, Unit } from '../types';
 import { analyzeScreenshot, OcrSideEntry } from '../utils/api';
 import { createUnit, formatPower, normalizeHalfWidth } from '../utils/format';
 
 interface ScreenshotImportModalProps {
   isOpen: boolean;
-  passcode: string;
+  auth: AuthCredentials;
   initialLane: LaneId;
   opponentName: string;
   allyName: string;
@@ -113,7 +113,7 @@ function findMissingOrders(rows: EditableUnitRow[]): number[] {
 
 export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
   isOpen,
-  passcode,
+  auth,
   initialLane,
   opponentName,
   allyName,
@@ -231,7 +231,6 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
         map.set(entry.order, { name: entry.name, powerK: entry.powerK });
       } else {
         duplicateCount += 1;
-        // 連戦の2戦目は必ず戦力が減少するため、大きい戦力（＝1戦目）を採用
         if (entry.powerK > existing.powerK) {
           map.set(entry.order, {
             name: entry.name || existing.name,
@@ -247,7 +246,7 @@ export const ScreenshotImportModal: React.FC<ScreenshotImportModalProps> = ({
       for (let i = 0; i < files.length; i++) {
         setProgressText(`画像を解析中... (${i + 1} / ${files.length} 枚目)`);
         const { base64, mimeType } = await compressImageToBase64(files[i].file);
-        const res = await analyzeScreenshot(passcode, base64, mimeType);
+        const res = await analyzeScreenshot(auth, base64, mimeType);
 
         if (res.model) modelName = res.model;
         if (!detected && res.detectedLane) {
