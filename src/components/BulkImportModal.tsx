@@ -80,7 +80,7 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
           {/* 反映方法バー */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 p-2.5">
             <span className="text-xs text-slate-400">
-              数字そのまま入力（自動で K / M 表記に換算）
+              数字そのまま入力（すべて K 表記に自動換算）
             </span>
 
             <div className="flex items-center gap-2">
@@ -115,13 +115,13 @@ export const BulkImportModal: React.FC<BulkImportModalProps> = ({
           {/* テキストエリア */}
           <div>
             <label className="block text-xs text-slate-300 mb-1">
-              1行につき1部隊を入力または貼り付け（名前は省略可・カンマ付きや K / M 単位付きにも対応）
+              1行につき1部隊を入力または貼り付け（名前は省略可・カンマ付きや K 単位付きにも対応）
             </label>
             <textarea
               value={text}
               onChange={(e) => setText(e.target.value)}
               rows={7}
-              placeholder={`例:\nたろう 125400\nじろう 1,500,000\n85500\n120.5K`}
+              placeholder={`例:\nたろう 3004000\nじろう 3,008K\n125400\n2,849K`}
               className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-xs font-mono text-slate-100 placeholder:text-slate-600 focus:border-sky-500 focus:outline-none"
             />
           </div>
