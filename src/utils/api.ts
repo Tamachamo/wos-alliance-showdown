@@ -1,4 +1,4 @@
-import { BoardData, RoomDetail, RoomSummary } from '../types';
+import { BoardData, LaneId, RoomDetail, RoomSummary } from '../types';
 
 export class ApiError extends Error {
   status: number;
@@ -16,6 +16,22 @@ export class ApiError extends Error {
     this.conflict = conflict;
     this.latestRoom = latestRoom;
   }
+}
+
+export interface OcrSideEntry {
+  order: number | null;
+  name: string;
+  powerK: number | null;
+  isCutOff: boolean;
+}
+
+export interface OcrResponse {
+  detectedLane: LaneId | null;
+  rows: Array<{
+    ally: OcrSideEntry | null;
+    enemy: OcrSideEntry | null;
+  }>;
+  model?: string;
 }
 
 async function request<T>(
@@ -108,5 +124,16 @@ export async function updateRoom(
 export async function deleteRoom(passcode: string, id: string): Promise<void> {
   await request<{ ok: boolean }>(`/api/rooms/${id}`, passcode, {
     method: 'DELETE',
+  });
+}
+
+export async function analyzeScreenshot(
+  passcode: string,
+  imageBase64: string,
+  mimeType: string
+): Promise<OcrResponse> {
+  return request<OcrResponse>('/api/ocr', passcode, {
+    method: 'POST',
+    body: JSON.stringify({ imageBase64, mimeType }),
   });
 }
